@@ -1,0 +1,17 @@
+__pycache__/
+.venv/
+pr-guardian-report.md
+PR_DESCRIPTION.md
+.DS_Store
+tests/e2e/mock_calls.jsonl
+tests/e2e/.quota_exhausted
+tests/e2e/.gemini_down
+node_modules/
+package-lock.json
+*.pyc
+.env
+.env.*
+*.pem
+*.key
+credentials*.json
+~$*

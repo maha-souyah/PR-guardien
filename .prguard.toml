@@ -1,0 +1,29 @@
+# PR Guardian configuration - every value is optional (defaults in pr_guard.py)
+base_branch = "main"
+guidelines_file = "CONTRIBUTING.md"
+
+[branch]
+pattern = '^(feat|fix|docs|chore|refactor|test|perf)/[a-z0-9][a-z0-9-]*$'
+
+[commits]
+max_subject_length = 72
+allow_merge_commits = false
+
+[pull_request]
+required_sections = ["## Summary", "## How to test", "## Related issue"]
+min_body_length = 80
+
+[size]
+max_changed_lines = 400
+max_changed_files = 20
+max_file_kb = 500
+
+[changelog]
+file = "CHANGELOG.md"
+required_for = ["feat", "fix", "perf"]
+
+[ai]
+enabled = true
+model = "gemini-3.8-flash"                                   # Gemini free tier
+fallback_models = ["gemini-3.6-flash", "gemini-3.5-flash-lite"]  # tried when a free quota is exhausted
+blocking = false       # true = AI "error" findings also block the PR
