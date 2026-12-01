@@ -1,0 +1,29 @@
+# Second safety net: runs on every Pull Request, even if the local hook was skipped.
+name: PR Guardian
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  guidelines:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0            # full history: needed to compare with the base branch
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check contribution guidelines
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}   # optional (free key): without it, rule checks only
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: python pr_guard.py --base "origin/${{ github.base_ref }}" --report pr-guardian-report.md
+        # The Markdown report is also written to the job summary automatically.
