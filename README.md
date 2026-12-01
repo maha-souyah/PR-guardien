@@ -16,8 +16,7 @@ PR Guardian reads the project's guidelines and checks a contribution against the
 
 ![architecture](docs/diagrams/architecture.png)
 
-> Drawn with Excalidraw. Editable source: `docs/diagrams/architecture.excalidraw` (open it at <https://excalidraw.com> →
-> menu → Open). Before/after process diagram: `docs/diagrams/pr-guardian-workflow.excalidraw`.
+
 
 ## Glossary (Git / GitHub terms)
 
