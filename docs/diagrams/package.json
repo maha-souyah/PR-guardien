@@ -1,0 +1,8 @@
+{
+  "name": "pr-guardian-docs",
+  "private": true,
+  "description": "Renders the .excalidraw diagrams to SVG/PNG with the real Excalidraw library",
+  "type": "module",
+  "scripts": { "render": "node render_excalidraw.mjs architecture.excalidraw" },
+  "devDependencies": { "puppeteer-core": "^23.0.0" }
+}
