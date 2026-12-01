@@ -1,0 +1,1036 @@
+{
+  "id": "Pc6TYO2XRorSPE72",
+  "name": "PR Guardian - contribution guidelines check",
+  "description": null,
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "pr-guardian",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "b9a530b1-1e6f-5474-bbf1-f42871df5ac0",
+      "name": "GitHub PR webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "1320997c-7e3e-52e7-8a48-a264b86c472d"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "eda67a63-3970-5097-821d-67e5951b7af6",
+              "name": "github_api",
+              "value": "https://api.github.com",
+              "type": "string"
+            },
+            {
+              "id": "e4dfb0e0-8c13-5d68-9e4b-d6e1ae6b1ff2",
+              "name": "gemini_api",
+              "value": "https://generativelanguage.googleapis.com/v1beta",
+              "type": "string"
+            },
+            {
+              "id": "6cedc8f2-9e53-5c51-98d7-5cd06abb4920",
+              "name": "ai_model",
+              "value": "gemini-3.8-flash",
+              "type": "string"
+            },
+            {
+              "id": "eef3b7fb-a502-5c44-b295-0c3447a5cd86",
+              "name": "ai_fallback_model",
+              "value": "gemini-3.5-flash-lite",
+              "type": "string"
+            },
+            {
+              "id": "389cd131-9a50-5c52-9db3-e37469839779",
+              "name": "ai_enabled",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "f9a2cc6c-cd56-5f42-ab52-34bf90fef860",
+              "name": "ai_blocking",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "0dafcca2-b668-597f-b1b0-93a643b04c14",
+              "name": "guidelines_path",
+              "value": "CONTRIBUTING.md",
+              "type": "string"
+            },
+            {
+              "id": "cb2ceaf6-b680-5d26-a3a9-0b8ed2d9ae99",
+              "name": "config_path",
+              "value": ".prguard.toml",
+              "type": "string"
+            },
+            {
+              "id": "91ba8416-8013-5079-a129-bb06b6b94a3f",
+              "name": "max_diff_chars",
+              "value": 60000,
+              "type": "number"
+            },
+            {
+              "id": "4e954ac6-059a-5646-855d-da25afe4b817",
+              "name": "webhook_secret",
+              "value": "",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {
+          "includeBinary": true
+        }
+      },
+      "id": "9be1e719-557a-5ae1-ad1f-09f04d3f94bc",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Node \"Parse PR event\" - verifies the GitHub signature and keeps only useful PR events.\n// Input: the webhook item (headers + body + raw body as binary \"data\").\nconst settings = $('Settings').first().json;\nconst hook = $('GitHub PR webhook').first();\nconst headers = hook.json.headers || {};\nconst event = headers['x-github-event'] || '';\nconst payload = hook.json.body || {};\n\n// 1. Authenticity: GitHub signs the raw body with the webhook secret (HMAC-SHA256).\nif (settings.webhook_secret) {\n  const crypto = require('crypto');   // needs NODE_FUNCTION_ALLOW_BUILTIN=crypto\n  const raw = await this.helpers.getBinaryDataBuffer(0, 'data');\n  const expected = 'sha256=' + crypto.createHmac('sha256', settings.webhook_secret).update(raw).digest('hex');\n  const received = String(headers['x-hub-signature-256'] || '');\n  const valid = received.length === expected.length &&\n    crypto.timingSafeEqual(Buffer.from(received), Buffer.from(expected));\n  if (!valid) {\n    return [{ json: { relevant: false, status: 401, reason: 'Invalid or missing X-Hub-Signature-256' } }];\n  }\n}\n\n// 2. Relevance: only pull_request events that change the code or the description.\nif (event === 'ping') {\n  return [{ json: { relevant: false, status: 200, reason: 'pong - webhook is connected' } }];\n}\nconst ACTIONS = ['opened', 'edited', 'synchronize', 'reopened', 'ready_for_review'];\nif (event !== 'pull_request' || !ACTIONS.includes(payload.action)) {\n  return [{ json: { relevant: false, status: 202, reason: `Ignored event: ${event || 'unknown'}/${payload.action || '-'}` } }];\n}\n\n// 3. Extract what the next nodes need.\nconst pr = payload.pull_request;\nreturn [{\n  json: {\n    relevant: true,\n    ...settings,\n    webhook_secret: undefined,          // never propagate the secret\n    event: `${event}/${payload.action}`,\n    owner: payload.repository.owner.login,\n    repo: payload.repository.name,\n    number: pr.number,\n    sha: pr.head.sha,\n    branch: pr.head.ref,\n    base: pr.base.ref,\n    title: pr.title || '',\n    body: pr.body || '',\n    author: pr.user ? pr.user.login : '',\n    html_url: pr.html_url || '',\n  },\n}];\n"
+      },
+      "id": "17ff7117-909a-57b9-8f41-35fda2142bfb",
+      "name": "Parse PR event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "977c84b7-a879-5134-a763-2f3cb876b8d4",
+              "leftValue": "={{ $json.relevant }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "83b62052-6832-58ac-aafa-88f405a8152e",
+      "name": "Relevant PR event?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'ignored', reason: $json.reason }) }}",
+        "options": {
+          "responseCode": "={{ $json.status }}"
+        }
+      },
+      "id": "1f17ddb8-49bb-5d2a-b4ed-062e0640a96f",
+      "name": "Respond: ignored",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'accepted', pr: $json.number, sha: $json.sha, message: 'Check started: the result is published as the PR Guardian status and PR comment.' }) }}",
+        "options": {
+          "responseCode": 202
+        }
+      },
+      "id": "6ddd70ea-298b-59b5-bcca-5a658a7cfddb",
+      "name": "Respond: accepted",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Parse PR event').first().json.github_api }}/repos/{{ $('Parse PR event').first().json.owner }}/{{ $('Parse PR event').first().json.repo }}/pulls/{{ $('Parse PR event').first().json.number }}/commits?per_page=100",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "43b79cf7-f935-56ee-ae5e-9519dcf3d3e2",
+      "name": "Get PR commits",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        200
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PrgGitHubToken01",
+          "name": "GitHub token (PR Guardian)"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Parse PR event').first().json.github_api }}/repos/{{ $('Parse PR event').first().json.owner }}/{{ $('Parse PR event').first().json.repo }}/pulls/{{ $('Parse PR event').first().json.number }}/files?per_page=100",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d152a409-3c79-58fb-9355-a7faf3f8d25d",
+      "name": "Get PR files",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        200
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PrgGitHubToken01",
+          "name": "GitHub token (PR Guardian)"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Parse PR event').first().json.github_api }}/repos/{{ $('Parse PR event').first().json.owner }}/{{ $('Parse PR event').first().json.repo }}/contents/{{ $('Parse PR event').first().json.guidelines_path }}?ref={{ $('Parse PR event').first().json.base }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github.raw+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      },
+      "id": "00b0aa00-250f-5d8c-9ed8-49c88af10afa",
+      "name": "Get guidelines",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        200
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PrgGitHubToken01",
+          "name": "GitHub token (PR Guardian)"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Parse PR event').first().json.github_api }}/repos/{{ $('Parse PR event').first().json.owner }}/{{ $('Parse PR event').first().json.repo }}/contents/{{ $('Parse PR event').first().json.config_path }}?ref={{ $('Parse PR event').first().json.base }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github.raw+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      },
+      "id": "cbb6e62a-1b90-5a2d-bb57-e05dbe1f9d7e",
+      "name": "Get .prguard.toml",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        200
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PrgGitHubToken01",
+          "name": "GitHub token (PR Guardian)"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Node \"Rule checks\" - deterministic checks (same rules as pr_guard.py) + the Gemini request.\n// Reads the outputs of the previous nodes by name.\nconst pr = $('Parse PR event').first().json;\nconst ok = (item) => item && item.json && !item.json.error;\n\nconst commitItems = $('Get PR commits').all().filter((i) => ok(i) && i.json.sha);\nconst fileItems = $('Get PR files').all().filter((i) => ok(i) && i.json.filename);\nconst guidelinesItem = $('Get guidelines').first();\nconst configItem = $('Get .prguard.toml').first();\nconst guidelines = ok(guidelinesItem) && typeof guidelinesItem.json.data === 'string' ? guidelinesItem.json.data : '';\nconst tomlText = ok(configItem) && typeof configItem.json.data === 'string' ? configItem.json.data : '';\n\n// ------------------------------------------------------------------ configuration\nconst DEFAULT_CONFIG = {\n  branch: { pattern: '^(feat|fix|docs|chore|refactor|test|perf)/[a-z0-9][a-z0-9-]*$' },\n  commits: {\n    pattern: '^(feat|fix|docs|chore|refactor|test|perf|style|build|ci)(\\\\([a-z0-9-]+\\\\))?!?: [a-z].+',\n    max_subject_length: 72,\n    forbidden_words: ['wip', 'fixup!', 'squash!', 'tmp', 'asdf'],\n    allow_merge_commits: false,\n  },\n  pull_request: { required_sections: ['## Summary', '## How to test', '## Related issue'], min_body_length: 80 },\n  size: { max_changed_lines: 400, max_changed_files: 20, max_file_kb: 500 },\n  tests: {\n    required: true,\n    source_globs: ['src/*', 'src/**/*', 'lib/**/*', 'app/**/*'],\n    test_globs: ['tests/*', 'tests/**/*', 'test/**/*', '*_test.*', 'test_*.*', '*.test.*', '*.spec.*'],\n  },\n  changelog: { file: 'CHANGELOG.md', required_for: ['feat', 'fix', 'perf'] },\n  forbidden_files: ['.env', '*.pem', '*.key', 'id_rsa*', '*.sqlite', '*.log', '.DS_Store', 'node_modules/*'],\n  debug_patterns: ['\\\\bconsole\\\\.log\\\\(', '\\\\bdebugger;', '\\\\bpdb\\\\.set_trace\\\\(', '\\\\bbreakpoint\\\\(\\\\)', '^\\\\s*print\\\\('],\n  todo_pattern: '\\\\b(TODO|FIXME)\\\\b(?!.*#\\\\d+)',\n  ai: { enabled: true, blocking: false },\n};\n\n// Minimal TOML reader: tables, strings, numbers, booleans, (multi-line) arrays - enough for .prguard.toml.\nfunction parseToml(text) {\n  const root = {};\n  let table = root;\n  const lines = text.split(/\\r?\\n/);\n  const strip = (line) => {           // remove a comment that is not inside a string\n    let quote = null;\n    for (let i = 0; i < line.length; i++) {\n      const c = line[i];\n      if (quote) { if (c === '\\\\' && quote === '\"') i++; else if (c === quote) quote = null; }\n      else if (c === '\"' || c === \"'\") quote = c;\n      else if (c === '#') return line.slice(0, i);\n    }\n    return line;\n  };\n  const depth = (s) => {\n    let d = 0, quote = null;\n    for (let i = 0; i < s.length; i++) {\n      const c = s[i];\n      if (quote) { if (c === '\\\\' && quote === '\"') i++; else if (c === quote) quote = null; }\n      else if (c === '\"' || c === \"'\") quote = c;\n      else if (c === '[') d++;\n      else if (c === ']') d--;\n    }\n    return d;\n  };\n  function parseValue(s) {\n    let pos = 0;\n    const ws = () => { while (pos < s.length && /[\\s,]/.test(s[pos])) pos++; };\n    function value() {\n      ws();\n      const c = s[pos];\n      if (c === '[') {\n        pos++; const arr = [];\n        for (;;) { ws(); if (s[pos] === ']') { pos++; return arr; } if (pos >= s.length) throw new Error('unclosed array'); arr.push(value()); }\n      }\n      if (c === '\"') {\n        let j = pos + 1;\n        while (j < s.length && s[j] !== '\"') j += s[j] === '\\\\' ? 2 : 1;\n        const out = JSON.parse(s.slice(pos, j + 1)); pos = j + 1; return out;\n      }\n      if (c === \"'\") { const j = s.indexOf(\"'\", pos + 1); const out = s.slice(pos + 1, j); pos = j + 1; return out; }\n      const m = /^[^\\s,\\]]+/.exec(s.slice(pos)); pos += m[0].length;\n      if (m[0] === 'true') return true;\n      if (m[0] === 'false') return false;\n      const n = Number(m[0].replace(/_/g, ''));\n      if (Number.isNaN(n)) throw new Error(`unsupported value ${m[0]}`);\n      return n;\n    }\n    return value();\n  }\n  for (let i = 0; i < lines.length; i++) {\n    const line = strip(lines[i]).trim();\n    if (!line) continue;\n    const header = /^\\[([^\\[\\]]+)\\]$/.exec(line);\n    if (header) {\n      table = root;\n      for (const k of header[1].split('.')) { const key = k.trim(); table[key] = table[key] || {}; table = table[key]; }\n      continue;\n    }\n    const kv = /^([A-Za-z0-9_-]+)\\s*=\\s*(.*)$/.exec(line);\n    if (!kv) continue;\n    let raw = kv[2];\n    while (depth(raw) > 0 && i + 1 < lines.length) raw += ' ' + strip(lines[++i]).trim();\n    table[kv[1]] = parseValue(raw.trim());\n  }\n  return root;\n}\n\nfunction deepMerge(base, over) {\n  const out = { ...base };\n  for (const [k, v] of Object.entries(over || {})) {\n    out[k] = v && typeof v === 'object' && !Array.isArray(v) && typeof out[k] === 'object' && !Array.isArray(out[k])\n      ? deepMerge(out[k], v) : v;\n  }\n  return out;\n}\n\nconst findings = [];\nconst add = (rule, severity, message, file = null, suggestion = null, source = 'rule') =>\n  findings.push({ rule, severity, message, file, suggestion, source });\n\nlet repoConfig = {};\nlet configSource = 'defaults (no .prguard.toml in the repository)';\nif (tomlText) {\n  try { repoConfig = parseToml(tomlText); configSource = `${pr.config_path} (branch ${pr.base})`; }\n  catch (e) { add('config', 'warning', `${pr.config_path} could not be parsed (${e.message}); defaults were used.`); }\n}\nconst cfg = deepMerge(DEFAULT_CONFIG, repoConfig);\n\n// Python regexes -> JS: \"(?i)\" prefix becomes the \"i\" flag.\nconst rx = (pattern, extra = '') => pattern.startsWith('(?i)') ? new RegExp(pattern.slice(4), 'i' + extra) : new RegExp(pattern, extra);\n// Python fnmatch semantics: \"*\" also matches \"/\".\nconst globRx = (g) => new RegExp('^' + g.replace(/[.+^${}()|\\\\]/g, '\\\\$&').replace(/\\*/g, '.*').replace(/\\?/g, '.') + '$');\nconst matchAny = (path, globs) => {\n  const name = path.split('/').pop();\n  return globs.some((g) => globRx(g).test(path) || globRx(g).test(name));\n};\n\n// ------------------------------------------------------------------ data from GitHub\nconst commits = commitItems\n  .filter((i) => (i.json.parents || []).length <= 1)\n  .map((i) => ({ sha: i.json.sha.slice(0, 7), subject: (i.json.commit.message || '').split('\\n')[0] }));\nconst merges = commitItems.filter((i) => (i.json.parents || []).length > 1).map((i) => i.json.sha.slice(0, 7));\nconst files = fileItems.map((i) => ({\n  path: i.json.filename, status: i.json.status, additions: i.json.additions || 0,\n  deletions: i.json.deletions || 0, patch: i.json.patch || '',\n}));\n\nfunction addedLines(patch) {     // [lineNumber, text] of the added lines of one file patch\n  const out = []; let line = 0;\n  for (const l of patch.split('\\n')) {\n    if (l.startsWith('@@')) { const m = /\\+(\\d+)/.exec(l); line = m ? Number(m[1]) : 0; }\n    else if (l.startsWith('+')) { out.push([line, l.slice(1)]); line++; }\n    else if (!l.startsWith('-') && !l.startsWith('\\\\')) line++;\n  }\n  return out;\n}\n\n// ------------------------------------------------------------------ checks\n// Branch\nif (['main', 'master', 'develop'].includes(pr.branch)) {\n  add('branch-name', 'error', `The PR comes from '${pr.branch}'. Work on a feature branch.`, null, 'git switch -c feat/short-description');\n} else if (!rx(cfg.branch.pattern).test(pr.branch)) {\n  add('branch-name', 'error', `Branch '${pr.branch}' does not follow the naming convention.`, null, `Expected pattern: ${cfg.branch.pattern}`);\n}\n\n// Commits\nif (!commits.length && !merges.length) add('commits', 'error', 'No commits in this pull request.');\nconst commitRx = rx(cfg.commits.pattern);\nfor (const c of commits) {\n  if (!commitRx.test(c.subject)) {\n    add('commit-message', 'error', `${c.sha} '${c.subject}' does not follow the commit message convention.`, null,\n      \"Format: type(scope): lowercase description - e.g. 'fix(auth): handle expired token'\");\n  }\n  if (c.subject.length > cfg.commits.max_subject_length) {\n    add('commit-message', 'warning', `${c.sha} subject is ${c.subject.length} chars (max ${cfg.commits.max_subject_length}).`);\n  }\n  const lowered = c.subject.toLowerCase();\n  const word = cfg.commits.forbidden_words.find((w) =>\n    new RegExp(`(^|\\\\W)${w.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')}(\\\\W|$)`).test(lowered));\n  if (word) add('commit-message', 'error', `${c.sha} contains '${word}': squash or reword it before review.`, null, `git rebase -i origin/${pr.base}`);\n}\nif (merges.length && !cfg.commits.allow_merge_commits) {\n  add('history', 'error', `${merges.length} merge commit(s) found in the branch.`, null, `Rebase instead of merging: git rebase origin/${pr.base}`);\n}\n\n// PR title / description\nif (!commitRx.test(pr.title)) add('pr-title', 'error', `PR title '${pr.title}' does not follow the convention.`, null, \"e.g. 'feat(cart): allow coupon codes'\");\nconst body = pr.body.trim();\nif (!body) {\n  add('pr-description', cfg.pull_request.required_sections.length ? 'error' : 'warning', 'The PR description is empty.', null, 'Use the pull request template.');\n} else {\n  const missing = cfg.pull_request.required_sections.filter((s) => !body.toLowerCase().includes(s.toLowerCase()));\n  if (missing.length) add('pr-description', 'error', `PR description is missing section(s): ${missing.join(', ')}`, null, 'Use .github/pull_request_template.md');\n  if (body.length < cfg.pull_request.min_body_length) add('pr-description', 'warning', `PR description is very short (${body.length} chars).`);\n}\n\n// Size\nconst total = files.reduce((n, f) => n + f.additions + f.deletions, 0);\nif (total > cfg.size.max_changed_lines) add('pr-size', 'warning', `${total} lines changed (guideline: <= ${cfg.size.max_changed_lines}).`, null, 'Split the work into smaller, focused PRs.');\nif (files.length > cfg.size.max_changed_files) add('pr-size', 'warning', `${files.length} files changed (guideline: <= ${cfg.size.max_changed_files}).`);\n\n// Tests and changelog\nconst present = files.filter((f) => f.status !== 'removed').map((f) => f.path);\nconst testFiles = present.filter((p) => matchAny(p, cfg.tests.test_globs));\nconst srcFiles = present.filter((p) => matchAny(p, cfg.tests.source_globs) && !testFiles.includes(p));\nif (cfg.tests.required !== false && srcFiles.length && !testFiles.length) {\n  add('tests', 'error', `${srcFiles.length} source file(s) changed but no test file was added or updated.`, srcFiles[0], 'Add or update a test that covers the change.');\n}\nconst types = new Set(commits.map((c) => (/^(\\w+)/.exec(c.subject) || [])[1]).filter(Boolean));\nconst requiredFor = new Set(cfg.changelog.required_for);\nconst matched = [...types].filter((t) => requiredFor.has(t)).sort();\nconst needsChangelog = matched.length > 0 || (requiredFor.has('*') && commits.length > 0);\nif (needsChangelog && !files.some((f) => f.path === cfg.changelog.file)) {\n  add('changelog', 'error', `${cfg.changelog.file} was not updated for ${matched.length ? 'a ' + matched.join('/') + ' change' : 'this change'}.`, null,\n    `Add an entry for your change in ${cfg.changelog.file}.`);\n}\n\n// Content: forbidden files, secrets, debug code, TODOs\nconst SECRET_PATTERNS = {\n  'AWS access key': /AKIA[0-9A-Z]{16}/,\n  'Private key': /-----BEGIN (RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----/,\n  'Anthropic API key': /sk-ant-[A-Za-z0-9_\\-]{20,}/,\n  'Google API key': /\\bAIza[0-9A-Za-z_\\-]{35}\\b/,\n  'OpenAI-style key': /\\bsk-[A-Za-z0-9]{32,}\\b/,\n  'GitHub token': /\\bgh[pousr]_[A-Za-z0-9]{36,}\\b/,\n  'Slack token': /\\bxox[abpr]-[A-Za-z0-9-]{10,}/,\n  'Hard-coded password/secret': /\\b(password|passwd|secret|api_?key|token)\\b\\s*[:=]\\s*['\"][^'\"\\s]{8,}['\"]/i,\n};\nconst debugRx = cfg.debug_patterns.map((p) => rx(p));\nconst todoRx = rx(cfg.todo_pattern);\nfor (const f of files) {\n  if (f.status === 'removed') continue;\n  if (matchAny(f.path, cfg.forbidden_files)) add('forbidden-file', 'error', 'This file must never be committed.', f.path, `git rm --cached ${f.path} and add it to .gitignore`);\n  const isTest = matchAny(f.path, cfg.tests.test_globs);\n  const isDoc = /\\.(md|txt|rst)$/.test(f.path);\n  for (const [line, text] of addedLines(f.patch)) {\n    const label = Object.keys(SECRET_PATTERNS).find((k) => SECRET_PATTERNS[k].test(text));\n    if (label) add('secret', 'error', `Possible ${label} committed.`, `${f.path}:${line}`, 'Remove it, rotate the credential, and load it from an environment variable.');\n    if (!isTest && !isDoc && debugRx.some((r) => r.test(text))) add('debug-code', 'warning', `Debug statement left in code: \\`${text.trim().slice(0, 60)}\\``, `${f.path}:${line}`, 'Remove it or use the project logger.');\n    if (!isDoc && todoRx.test(text)) add('todo', 'warning', 'TODO/FIXME without an issue reference.', `${f.path}:${line}`, \"Reference an issue, e.g. 'TODO(#123): ...'\");\n  }\n}\n\n// ------------------------------------------------------------------ Gemini request (AI layer)\n// The prompt, schema and system prompt are injected from prompts/review_prompt.md by build_workflow.py.\nconst REVIEW_PROMPT = \"# Task\\n\\nReview the change below against the project's contribution guidelines.\\nThe pull request has NOT been opened yet: your job is to catch what a\\nmaintainer would reject, so the contributor can fix it first.\\n\\n## Contribution guidelines (source of truth)\\n\\n<guidelines>\\n{{GUIDELINES}}\\n</guidelines>\\n\\n## The change\\n\\n- Branch: `{{BRANCH}}`\\n- Proposed PR title: {{TITLE}}\\n\\nProposed PR description:\\n<description>\\n{{BODY}}\\n</description>\\n\\nCommits:\\n{{COMMITS}}\\n\\nIssues ALREADY detected by deterministic rule checks (do not repeat them):\\n{{ALREADY_FOUND}}\\n\\n<diff>\\n{{DIFF}}\\n</diff>\\n\\n# Instructions\\n\\n1. Only report violations of a guideline that is actually written in the\\n   guidelines above. In `guideline`, quote the short name or number of that rule\\n   (e.g. \\\"3.2 Naming\\\"). Do not invent rules or give general style opinions.\\n2. Focus on what regexes cannot see: naming and readability rules, missing or\\n   outdated documentation, public functions without docstrings, a PR description\\n   that does not match the diff, unrelated changes mixed in (scope creep),\\n   missing error handling required by the guidelines, tests that do not really\\n   test the change.\\n3. `severity`: \\\"error\\\" = a maintainer would request changes; \\\"warning\\\" = should\\n   be improved; \\\"info\\\" = minor remark.\\n4. `file`: path (and line if known, `path:line`), or \\\"\\\" for the whole PR.\\n5. `suggestion`: one concrete action the contributor can take.\\n6. If the change respects the guidelines, return an empty `findings` list. It is\\n   fine - and expected - to find nothing on a clean change.\\n7. `summary`: 1-2 sentences, what the change does and whether it is ready.\\n8. `suggested_description`: a PR description in Markdown that follows the\\n   required template of the guidelines, based only on what the diff shows.\\n\";\nconst AI_SCHEMA = {\"type\": \"object\", \"properties\": {\"summary\": {\"type\": \"string\"}, \"findings\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"properties\": {\"guideline\": {\"type\": \"string\"}, \"severity\": {\"type\": \"string\", \"enum\": [\"error\", \"warning\", \"info\"]}, \"file\": {\"type\": \"string\"}, \"message\": {\"type\": \"string\"}, \"suggestion\": {\"type\": \"string\"}}, \"required\": [\"guideline\", \"severity\", \"file\", \"message\", \"suggestion\"], \"additionalProperties\": false}}, \"suggested_description\": {\"type\": \"string\"}}, \"required\": [\"summary\", \"findings\", \"suggested_description\"], \"additionalProperties\": false};\nconst REVIEW_SYSTEM = \"You are a meticulous open-source maintainer. You review a change against the project's CONTRIBUTING guidelines BEFORE the pull request is opened. Only report real, specific violations of the guidelines, citing the guideline.\";\n\nlet diff = files.map((f) => `diff --git a/${f.path} b/${f.path}\\n--- a/${f.path}\\n+++ b/${f.path}\\n${f.patch || '(binary or too large: no patch)'}`).join('\\n');\nconst maxChars = Number(pr.max_diff_chars) || 60000;\nif (diff.length > maxChars) diff = diff.slice(0, maxChars) + '\\n\\n[... DIFF TRUNCATED - only the first part is shown ...]';\nconst already = findings.map((f) => `- [${f.rule}] ${f.message}`).join('\\n') || '- none';\nconst prompt = REVIEW_PROMPT\n  .split('{{GUIDELINES}}').join(guidelines)\n  .split('{{BRANCH}}').join(pr.branch)\n  .split('{{TITLE}}').join(pr.title || '(none)')\n  .split('{{BODY}}').join(pr.body || '(empty)')\n  .split('{{COMMITS}}').join(commits.map((c) => `- ${c.subject}`).join('\\n') || '- none')\n  .split('{{ALREADY_FOUND}}').join(already)\n  .split('{{DIFF}}').join(diff);\n\nconst aiEnabled = pr.ai_enabled === true && cfg.ai.enabled !== false;\nlet aiSkipReason = '';\nif (!aiEnabled) aiSkipReason = 'AI review disabled (Settings or .prguard.toml)';\nelse if (!guidelines) aiSkipReason = `AI review skipped: ${pr.guidelines_path} not found on ${pr.base}`;\n\nreturn [{\n  json: {\n    ...pr,\n    config_source: configSource,\n    ai_blocking: typeof repoConfig.ai?.blocking === 'boolean' ? repoConfig.ai.blocking : pr.ai_blocking === true,\n    run_ai: !aiSkipReason,\n    ai_skip_reason: aiSkipReason,\n    stats: { commits: commits.length + merges.length, files: files.length, changed_lines: total },\n    findings,\n    ai_request: {      // Gemini generateContent body, JSON-schema constrained answer\n      systemInstruction: { parts: [{ text: REVIEW_SYSTEM }] },\n      contents: [{ role: 'user', parts: [{ text: prompt }] }],\n      generationConfig: { responseMimeType: 'application/json', responseJsonSchema: AI_SCHEMA, maxOutputTokens: 16384 },\n    },\n  },\n}];\n"
+      },
+      "id": "9e939e59-c842-5888-b46d-024f57b1c511",
+      "name": "Rule checks",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "302cebcc-a164-5f4b-ac90-24be58a38bbd",
+              "leftValue": "={{ $json.run_ai }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "458780f2-6b51-5caa-bb3a-563a9437f2bb",
+      "name": "AI review enabled?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2200,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Rule checks').first().json.gemini_api }}/models/{{ $('Rule checks').first().json.ai_model }}:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Rule checks').first().json.ai_request) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "d2dcfc13-fd00-5fad-97b5-ebbb6b94ddbb",
+      "name": "Gemini review",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2420,
+        100
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PrgGeminiApiKey1",
+          "name": "Gemini API key (PR Guardian)"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0b0d3f41-8737-597b-8149-8e497b49ce24",
+              "leftValue": "={{ !!$json.error && /\\b(429|500|502|503|504|404)\\b|RESOURCE_EXHAUSTED/.test(JSON.stringify($json.error)) && !!$('Rule checks').first().json.ai_fallback_model }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "5b91a9ce-392c-5193-bad9-0f2be940993a",
+      "name": "Try fallback model?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2640,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Rule checks').first().json.gemini_api }}/models/{{ $('Rule checks').first().json.ai_fallback_model }}:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Rule checks').first().json.ai_request) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "658bc5fb-fdb5-5d91-bed3-0298351117ea",
+      "name": "Gemini review (fallback model)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2860,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PrgGeminiApiKey1",
+          "name": "Gemini API key (PR Guardian)"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Node \"Build report\" - merges rule findings with Gemini's findings and decides the verdict.\n// Runs after the Gemini review (AI on) or directly after \"AI review enabled?\" (AI off).\nconst ctx = $('Rule checks').first().json;\nconst findings = [...ctx.findings];\nlet aiSummary = '';\nlet aiStatus = ctx.ai_skip_reason || '';\n\nif (ctx.run_ai) {\n  // The fallback model only runs when the main model failed (free quota exhausted, overload...).\n  let res = null;\n  let model = ctx.ai_model;\n  try { res = $('Gemini review (fallback model)').first().json; model = ctx.ai_fallback_model; } catch (e) { res = null; }\n  if (!res) { try { res = $('Gemini review').first().json; } catch (e) { res = null; } }\n  if (!res) {\n    aiStatus = 'AI review did not run.';\n  } else if (res.error) {\n    const msg = typeof res.error === 'object' ? (res.error.message || JSON.stringify(res.error)) : String(res.error);\n    const code = (/\\b([45]\\d\\d)\\b/.exec(msg) || [])[1];\n    const quota = code === '429' || /RESOURCE_EXHAUSTED/.test(msg);\n    aiStatus = code ? `AI review unavailable (HTTP ${code}${quota ? ', free quota exhausted - resets at midnight Pacific time' : ''}); rule checks only.`\n                    : `AI review unavailable (${msg.slice(0, 120)}); rule checks only.`;\n  } else {\n    const cand = (res.candidates || [])[0] || {};\n    const reason = cand.finishReason || 'STOP';\n    const text = ((cand.content || {}).parts || []).filter((p) => !p.thought).map((p) => p.text || '').join('');\n    if (res.promptFeedback && res.promptFeedback.blockReason) {\n      aiStatus = `AI review declined (${res.promptFeedback.blockReason}); rely on the rule checks.`;\n    } else if (reason === 'MAX_TOKENS') {\n      aiStatus = 'AI review output was truncated (MAX_TOKENS).';\n    } else if (reason !== 'STOP' && reason !== 'FINISH_REASON_UNSPECIFIED') {\n      aiStatus = `AI review stopped by the model (${reason}); rely on the rule checks.`;\n    } else {\n      try {\n        const data = JSON.parse(text);\n        aiSummary = data.summary || '';\n        aiStatus = `AI review done (${res.modelVersion || model}${model === ctx.ai_fallback_model ? ', fallback model' : ''}).`;\n        for (const f of data.findings || []) {\n          // Human in the loop: AI \"errors\" are advisory unless the project opted in (ai.blocking = true).\n          const severity = f.severity === 'error' && !ctx.ai_blocking ? 'warning' : f.severity;\n          findings.push({ rule: `ai:${f.guideline}`.slice(0, 60), severity, message: f.message,\n            file: f.file || null, suggestion: f.suggestion || null, source: 'ai' });\n        }\n      } catch (e) {\n        aiStatus = 'AI review returned invalid JSON.';\n      }\n    }\n  }\n}\nif (aiStatus && !aiSummary) findings.push({ rule: 'ai-review', severity: 'info', message: aiStatus, file: null, suggestion: null, source: 'ai' });\n\nconst order = { error: 0, warning: 1, info: 2 };\nfindings.sort((a, b) => (a.source !== 'rule') - (b.source !== 'rule') || order[a.severity] - order[b.severity]);\nconst errors = findings.filter((f) => f.severity === 'error').length;\nconst warnings = findings.filter((f) => f.severity === 'warning').length;\nconst blocked = errors > 0;\n\nconst esc = (s) => String(s || '').replace(/\\|/g, '\\\\|').replace(/\\n/g, ' ');\nconst icon = { error: '❌', warning: '⚠️', info: 'ℹ️' };\nconst lines = [\n  '<!-- pr-guardian-report -->',\n  '## PR Guardian report',\n  `**Verdict:** ${blocked ? '❌ Changes needed' : '✅ Ready for review'} - ${errors} error(s), ${warnings} warning(s)`,\n  `\\`${ctx.branch}\\` → \\`${ctx.base}\\` · ${ctx.stats.commits} commit(s) · ${ctx.stats.files} file(s) · ${ctx.stats.changed_lines} changed line(s)`,\n  '',\n];\nconst table = (rows) => ['| | Rule | Location | Problem | Suggested fix |', '|---|---|---|---|---|',\n  ...rows.map((f) => `| ${icon[f.severity]} | ${esc(f.rule)} | ${esc(f.file)} | ${esc(f.message)} | ${esc(f.suggestion)} |`)];\nconst ruleRows = findings.filter((f) => f.source === 'rule');\nconst aiRows = findings.filter((f) => f.source === 'ai' && f.rule !== 'ai-review');\nlines.push('### Rule checks (deterministic)', ...(ruleRows.length ? table(ruleRows) : ['All rule checks passed. ✅']), '');\nlines.push('### AI guideline review (advisory)');\nif (aiSummary) lines.push(`> ${aiSummary}`, \"\", `<sub>${aiStatus}</sub>`, \"\");\nlines.push(...(aiRows.length ? table(aiRows) : [aiStatus || 'No remark.']), '');\nlines.push(`<sub>Rules: ${esc(ctx.config_source)}. AI remarks are suggestions - the maintainer decides. ` +\n  `Fix the errors and push again: this report is updated automatically.</sub>`);\n\nreturn [{\n  json: {\n    owner: ctx.owner, repo: ctx.repo, number: ctx.number, sha: ctx.sha, html_url: ctx.html_url,\n    github_api: ctx.github_api,\n    verdict: blocked ? 'blocked' : 'ready',\n    state: blocked ? 'failure' : 'success',\n    description: (blocked ? `Changes needed: ${errors} error(s), ${warnings} warning(s)` : `Ready for review: ${warnings} warning(s)`).slice(0, 140),\n    errors, warnings, ai_status: aiStatus, ai_summary: aiSummary,\n    findings,\n    markdown: lines.join('\\n'),\n  },\n}];\n"
+      },
+      "id": "b90019c5-4708-5a7f-865a-18c46db6c303",
+      "name": "Build report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3080,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Parse PR event').first().json.github_api }}/repos/{{ $('Parse PR event').first().json.owner }}/{{ $('Parse PR event').first().json.repo }}/statuses/{{ $('Build report').first().json.sha }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ state: $('Build report').first().json.state, context: 'PR Guardian', description: $('Build report').first().json.description, target_url: $('Build report').first().json.html_url }) }}"
+      },
+      "id": "0d46b7ef-153e-5c78-b308-641f9ab91151",
+      "name": "Set commit status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3300,
+        200
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PrgGitHubToken01",
+          "name": "GitHub token (PR Guardian)"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Parse PR event').first().json.github_api }}/repos/{{ $('Parse PR event').first().json.owner }}/{{ $('Parse PR event').first().json.repo }}/issues/{{ $('Parse PR event').first().json.number }}/comments?per_page=100",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "ec0f97e6-3558-575b-8d65-2d9ad206a211",
+      "name": "Find previous report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3520,
+        200
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PrgGitHubToken01",
+          "name": "GitHub token (PR Guardian)"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Node \"Prepare comment\" - finds an earlier PR Guardian comment so it is updated instead of duplicated.\nconst report = $('Build report').first().json;\nconst MARKER = '<!-- pr-guardian-report -->';\nconst previous = $('Find previous report').all()\n  .map((i) => i.json)\n  .find((c) => c && typeof c.body === 'string' && c.body.includes(MARKER));\nreturn [{ json: { ...report, comment_id: previous ? previous.id : null } }];\n"
+      },
+      "id": "1cd284ee-4560-5789-bfd8-d5e85dd4723f",
+      "name": "Prepare comment",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3740,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "37eb3379-3c34-5fd0-b007-ce6b42048057",
+              "leftValue": "={{ !!$json.comment_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "049ffa66-def1-5594-9205-aaee38dafcd7",
+      "name": "Report already posted?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3960,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $('Parse PR event').first().json.github_api }}/repos/{{ $('Parse PR event').first().json.owner }}/{{ $('Parse PR event').first().json.repo }}/issues/comments/{{ $json.comment_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ body: $json.markdown }) }}"
+      },
+      "id": "fd1cc284-13f8-5797-863d-2b03f4a910e5",
+      "name": "Update PR comment",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4180,
+        100
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PrgGitHubToken01",
+          "name": "GitHub token (PR Guardian)"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Parse PR event').first().json.github_api }}/repos/{{ $('Parse PR event').first().json.owner }}/{{ $('Parse PR event').first().json.repo }}/issues/{{ $json.number }}/comments",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ body: $json.markdown }) }}"
+      },
+      "id": "63bb388d-463b-50d1-80f7-75647ca80eac",
+      "name": "Create PR comment",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4180,
+        320
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PrgGitHubToken01",
+          "name": "GitHub token (PR Guardian)"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "content": "## 1. Trigger\nGitHub sends a `pull_request` webhook (opened, edited, synchronize, reopened).\n\n**Settings**: API URLs, Gemini models (main + fallback), AI on/off, paths of the guidelines and of `.prguard.toml`, webhook secret (HMAC check).\n\n**Parse PR event** verifies the signature and ignores other events. **Respond: accepted** answers 202 at once (GitHub gives up after 10 s); the check goes on.",
+        "width": 1100,
+        "height": 300,
+        "color": 4
+      },
+      "id": "0c438ab2-ca7a-58a8-a84a-397cf11aa0a7",
+      "name": "Note: trigger",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2. Collect (GitHub REST API)\nCommits, changed files with their patch, and - from the **base** branch, so a contributor cannot change the rules in their own PR - the guidelines file and `.prguard.toml`.",
+        "width": 860,
+        "height": 300,
+        "color": 5
+      },
+      "id": "ce670c5d-a27f-5eb2-93ff-c8ad2d0b5598",
+      "name": "Note: data",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1080,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Processing + AI\n**Rule checks** = the deterministic rules of `pr_guard.py` (they block).\n**Gemini review** (free tier) = guidelines + diff -> structured JSON (advisory, `ai_blocking` to change it). Quota exhausted -> **fallback model**; if no model answers, the rule checks still produce a report.",
+        "width": 1320,
+        "height": 240,
+        "color": 6
+      },
+      "id": "cc93a667-6ea6-5a1b-a910-ff99e9f2b10c",
+      "name": "Note: processing",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1940,
+        -180
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 4. Integrations + 5. Result\nCommit status `PR Guardian` (green/red check on the PR, can be made a required check with branch protection) + one PR comment, updated on every push instead of duplicated.\nThe maintainer reads it and decides (human in the loop).",
+        "width": 1300,
+        "height": 300,
+        "color": 3
+      },
+      "id": "8804ccee-a592-54a2-bd34-a1135465f36d",
+      "name": "Note: output",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        3260,
+        -120
+      ]
+    }
+  ],
+  "connections": {
+    "GitHub PR webhook": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Parse PR event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse PR event": {
+      "main": [
+        [
+          {
+            "node": "Relevant PR event?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Relevant PR event?": {
+      "main": [
+        [
+          {
+            "node": "Respond: accepted",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond: ignored",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond: accepted": {
+      "main": [
+        [
+          {
+            "node": "Get PR commits",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get PR commits": {
+      "main": [
+        [
+          {
+            "node": "Get PR files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get PR files": {
+      "main": [
+        [
+          {
+            "node": "Get guidelines",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get guidelines": {
+      "main": [
+        [
+          {
+            "node": "Get .prguard.toml",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get .prguard.toml": {
+      "main": [
+        [
+          {
+            "node": "Rule checks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rule checks": {
+      "main": [
+        [
+          {
+            "node": "AI review enabled?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI review enabled?": {
+      "main": [
+        [
+          {
+            "node": "Gemini review",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini review": {
+      "main": [
+        [
+          {
+            "node": "Try fallback model?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Try fallback model?": {
+      "main": [
+        [
+          {
+            "node": "Gemini review (fallback model)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini review (fallback model)": {
+      "main": [
+        [
+          {
+            "node": "Build report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build report": {
+      "main": [
+        [
+          {
+            "node": "Set commit status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set commit status": {
+      "main": [
+        [
+          {
+            "node": "Find previous report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find previous report": {
+      "main": [
+        [
+          {
+            "node": "Prepare comment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare comment": {
+      "main": [
+        [
+          {
+            "node": "Report already posted?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Report already posted?": {
+      "main": [
+        [
+          {
+            "node": "Update PR comment",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create PR comment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "pinData": {},
+  "versionId": "86277c73-0a95-4a08-b23b-d2f3cebf6b35",
+  "tags": []
+}
