@@ -1,4 +1,4 @@
-# PR Guardian
+# PR Guardian: Automated Contribution Guidelines Check for Pull Requests
 
 **Automatic check of a project's contribution guidelines, before a Pull Request is opened and on every Pull Request.**
 
